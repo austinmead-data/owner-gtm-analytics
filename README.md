@@ -11,10 +11,13 @@ that supports two core GTM objectives:
 ---
 
 ## Project Structure
+
+```
 models/
 ├── staging/          # Clean and standardize raw source data
 ├── intermediate/     # Business logic, scoring, and channel attribution
 └── dimensions/       # Aggregated, analysis-ready tables for downstream consumption
+```
 
 ---
 
@@ -69,6 +72,9 @@ dashboards and stakeholders.
 | Model | Depends On | Description |
 |---|---|---|
 | `dim_cac_inbound_outbound` | `stg_opportunities`, `stg_expenses_advertising`, `stg_expenses_salary`, `int_inbound_outbound_opportunities`, `int_predicted_sales` | Monthly grain table consolidating closed won opportunities, predicted revenue, and GTM spend by channel. Core model for CAC and CAC:LTV analysis |
+| `dim_new_lead_prioritization` | `stg_leads`, `int_lead_scoring_model` | Lead priority queue surfacing unworked new leads ranked by composite score. Represents immediate, low-effort revenue opportunity — these leads have never been contacted |
+| `dim_nurturing_lead_prioritization` | `stg_leads`, `int_lead_scoring_model` | Lead priority queue surfacing previously engaged nurture leads ranked by composite score. Used to identify stale nurture leads and prioritize re-engagement outreach |
+| `dim_follow_up_lead_prioritization` | `stg_leads`, `int_lead_scoring_model` | Lead priority queue surfacing leads where a demo was scheduled but did not occur (no-show or postponed), ranked by composite score. Highest intent recovery bucket |
 
 ---
 
