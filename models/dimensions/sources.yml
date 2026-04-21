@@ -1,0 +1,333 @@
+version: 2
+
+models:
+  - name: dim_cac_inbound_outbound
+    description: >
+      Core GTM performance model that consolidates closed won opportunities, predicted revenue,
+      and GTM spend into a single monthly grain table for CAC and LTV analysis by channel.
+      This is the SSOT for answering: "How much did we spend to acquire customers this month,
+      and what is the expected revenue return on that spend?"
+
+      CAC methodology:
+        Inbound CAC  = (total_monthly_advertising_spend + total_monthly_inbound_spend) / inbound_closed_won_opportunities
+        Outbound CAC = total_monthly_outbound_spend / outbound_closed_won_opportunities
+
+      Revenue methodology:
+        Based on the 5% take rate component only (predicted_sales * 0.05).
+        The $500 monthly subscription fee is not included in revenue figures.
+
+      Grain: one row per calendar month.
+    columns:
+      - name: CLOSE_DATE_MONTH
+        description: >
+          Monthly grain identifier. Represents the calendar month in which opportunities
+          were closed won. Used as the join key to match GTM spend to closed revenue.
+        tests:
+          - unique
+          - not_null
+
+      - name: INBOUND_CLOSED_WON_OPPORTUNITIES
+        description: >
+          Count of distinct closed won opportunities originating from inbound leads (paid ads)
+          in the given month. Used as the denominator in inbound CAC calculation.
+
+      - name: OUTBOUND_CLOSED_WON_OPPORTUNITIES
+        description: >
+          Count of distinct closed won opportunities originating from outbound leads (BDR cold outreach)
+          in the given month. Used as the denominator in outbound CAC calculation.
+
+      - name: TOTAL_CLOSED_WON_OPPORTUNITIES
+        description: >
+          Total count of distinct closed won opportunities across both channels in the given month.
+          Used as the denominator in blended CAC calculation.
+
+      - name: INBOUND_PREDICTED_OWNER_SALES_REVENUE
+        description: >
+          Sum of predicted monthly take rate revenue (predicted_sales * 5%) for inbound closed won
+          opportunities in the given month. Represents expected variable revenue from inbound customers.
+          Does not include the $500 monthly subscription fee.
+
+      - name: OUTBOUND_PREDICTED_OWNER_SALES_REVENUE
+        description: >
+          Sum of predicted monthly take rate revenue (predicted_sales * 5%) for outbound closed won
+          opportunities in the given month. Represents expected variable revenue from outbound customers.
+          Does not include the $500 monthly subscription fee.
+
+      - name: TOTAL_PREDICTED_OWNER_SALES_REVENUE
+        description: >
+          Total predicted monthly take rate revenue across both channels in the given month.
+          Used as the numerator in blended LTV and CAC:LTV calculations.
+
+      - name: TOTAL_MONTHLY_ADVERTISING_SPEND
+        description: >
+          Total paid advertising spend (Facebook + Google) for the given month.
+          Attributed entirely to inbound CAC since inbound demand is driven exclusively
+          through paid ads. Null if no spend data exists for the month.
+
+      - name: TOTAL_MONTHLY_OUTBOUND_SPEND
+        description: >
+          Total outbound sales team compensation (salary + commissions) for the given month.
+          Used as the sole cost input for outbound CAC calculation.
+          Null if no spend data exists for the month.
+
+      - name: TOTAL_MONTHLY_INBOUND_SPEND
+        description: >
+          Total inbound sales team compensation (salary + commissions) for the given month.
+          Combined with advertising spend for fully-loaded inbound CAC calculation.
+          Null if no spend data exists for the month.
+
+  - name: int_follow_up_leads
+    description: >
+      Lead priority queue surfacing leads where a demo was scheduled but did not occur,
+      ranked by composite lead score to help reps prioritize intervention outreach.
+      These leads have already demonstrated buying intent by agreeing to a demo —
+      a no-show or postpone is not a rejection and should be treated as recoverable pipeline.
+
+      This is one of three lead buckets in the lead prioritization dashboard:
+        1. New                   — never contacted, needs first outreach
+        2. Nurture               — previously engaged, not ready to convert
+        3. Follow-up Required (this model) — demo scheduled but did not occur
+
+      Status definitions:
+        No Show  — lead booked a demo but did not attend
+        Postpone — lead explicitly requested to reschedule; highest intent bucket
+
+      Leads already converted to an opportunity are excluded.
+      Ordered by composite score descending so highest priority leads surface first.
+    columns:
+      - name: LEAD_ID
+        description: Unique identifier for each lead. Foreign key to stg_leads.
+        tests:
+          - unique
+          - not_null
+
+      - name: INBOUND_OUTBOUND
+        description: >
+          Channel classification of the lead.
+          Inbound — generated via paid ad form submission (Facebook/Google).
+          Outbound — generated via BDR cold outreach.
+
+      - name: STATUS
+        description: >
+          Current lead disposition status. Expected values in this model: 'No Show', 'Postpone'.
+          Postpone leads are the highest intent bucket — they have explicitly signaled
+          future interest by requesting a reschedule.
+
+      - name: LAST_SALES_ACTIVITY_DATE
+        description: >
+          Date of most recent sales touch across all channels. Key urgency signal —
+          longer gaps since the missed demo indicate higher risk of the lead going cold.
+
+      - name: TOTAL_SALES_ACTIVITIES
+        description: >
+          Total sales touches to date across calls, texts, and emails. These leads have
+          already received enough outreach to book a demo, so this field provides context
+          on investment made before the no-show or postpone occurred.
+
+      - name: PREDICTED_SALES
+        description: >
+          Predicted monthly online sales volume through Owner.com. Raw scoring dimension
+          included alongside the normalized percentile for transparency.
+
+      - name: MARKETPLACES_USED_COUNT
+        description: >
+          Count of third-party delivery marketplaces used (e.g. DoorDash, Uber Eats).
+          Raw scoring dimension included alongside the normalized percentile for transparency.
+
+      - name: ONLINE_ORDERING_USED_COUNT
+        description: >
+          Count of direct online ordering platforms used (e.g. ChowNow, Square, Menufy).
+          Raw scoring dimension included alongside the normalized percentile for transparency.
+
+      - name: LOCATION_COUNT
+        description: >
+          Number of physical restaurant locations. Raw scoring dimension included alongside
+          the normalized percentile for transparency.
+
+      - name: PREDICTED_SALES_PERCENTILE
+        description: Percent rank of predicted sales relative to all leads (0-1). Null values ranked lowest.
+
+      - name: MARKETPLACES_PERCENTILE
+        description: Percent rank of marketplace count relative to all leads (0-1). Null values ranked lowest.
+
+      - name: ONLINE_ORDERING_PERCENTILE
+        description: Percent rank of online ordering platform count relative to all leads (0-1). Null values ranked lowest.
+
+      - name: LOCATION_PERCENTILE
+        description: Percent rank of location count relative to all leads (0-1). Null values ranked lowest.
+
+      - name: SCORE
+        description: >
+          Composite lead priority score, calculated as the equal-weighted average of all four
+          percentile dimensions. Range: 0-1, where 1 = highest priority lead for follow-up.
+          Equal weighting is a baseline assumption — weights should be revisited once regression
+          analysis against closed-won outcomes is available.
+
+  - name: int_new_leads
+    description: >
+      Lead priority queue surfacing unworked leads (status = 'New') that have never been
+      contacted, ranked by composite lead score to help reps prioritize first outreach.
+      These are the highest-urgency leads in the prioritization dashboard — they have shown
+      interest but have not yet received any sales outreach, representing immediate,
+      low-effort revenue opportunity.
+
+      This is one of three lead buckets in the lead prioritization dashboard:
+        1. New (this model)  — never contacted, needs first outreach
+        2. Nurture           — previously engaged, not ready to convert
+        3. Follow-up Required — demo scheduled but did not occur
+
+      Leads already converted to an opportunity are excluded.
+      Ordered by composite score descending so highest priority leads surface first.
+    columns:
+      - name: LEAD_ID
+        description: Unique identifier for each lead. Foreign key to stg_leads.
+        tests:
+          - unique
+          - not_null
+
+      - name: INBOUND_OUTBOUND
+        description: >
+          Channel classification of the lead.
+          Inbound — generated via paid ad form submission (Facebook/Google).
+          Outbound — generated via BDR cold outreach.
+
+      - name: STATUS
+        description: Current lead disposition status. Expected value in this model is New.
+
+      - name: LAST_SALES_ACTIVITY_DATE
+        description: >
+          Date of most recent sales touch across all channels. For new leads this is
+          typically null — a non-null value may indicate prior contact that was not
+          reflected in a status update, or a lead that was re-opened from a prior status.
+
+      - name: PREDICTED_SALES
+        description: >
+          Predicted monthly online sales volume through Owner.com. Raw scoring dimension
+          included alongside the normalized percentile for transparency.
+
+      - name: MARKETPLACES_USED_COUNT
+        description: >
+          Count of third-party delivery marketplaces used (e.g. DoorDash, Uber Eats).
+          Raw scoring dimension included alongside the normalized percentile for transparency.
+
+      - name: ONLINE_ORDERING_USED_COUNT
+        description: >
+          Count of direct online ordering platforms used (e.g. ChowNow, Square, Menufy).
+          Raw scoring dimension included alongside the normalized percentile for transparency.
+
+      - name: LOCATION_COUNT
+        description: >
+          Number of physical restaurant locations. Raw scoring dimension included alongside
+          the normalized percentile for transparency.
+
+      - name: PREDICTED_SALES_PERCENTILE
+        description: Percent rank of predicted sales relative to all leads (0-1). Null values ranked lowest.
+
+      - name: MARKETPLACES_PERCENTILE
+        description: Percent rank of marketplace count relative to all leads (0-1). Null values ranked lowest.
+
+      - name: ONLINE_ORDERING_PERCENTILE
+        description: Percent rank of online ordering platform count relative to all leads (0-1). Null values ranked lowest.
+
+      - name: LOCATION_PERCENTILE
+        description: Percent rank of location count relative to all leads (0-1). Null values ranked lowest.
+
+      - name: SCORE
+        description: >
+          Composite lead priority score, calculated as the equal-weighted average of all four
+          percentile dimensions. Range: 0-1, where 1 = highest priority lead for first outreach.
+          Equal weighting is a baseline assumption — weights should be revisited once regression
+          analysis against closed-won outcomes is available.
+
+  - name: int_nurture_leads
+    description: >
+      Lead priority queue surfacing previously engaged leads that are not yet ready to convert,
+      ranked by composite lead score to help reps prioritize re-engagement outreach.
+      Nurture leads have had prior contact but were not ready to book a demo at time of outreach.
+
+      Key risk: unclear whether gaps in last_sales_activity_date reflect intentional
+      re-engagement timing or broader prioritization slippage — both patterns exist in
+      this bucket and warrant investigation given the volume of leads here.
+
+      Status definitions:
+        Sales Nurture    — lead was worked by sales team but not ready to convert
+        Marketing Nurture — lead is being kept warm via marketing touchpoints
+        Nurturing        — general nurture status, variant of the above
+
+      This is one of three lead buckets in the lead prioritization dashboard:
+        1. New             — never contacted, needs first outreach
+        2. Nurture (this model) — previously engaged, not ready to convert
+        3. Follow-up Required  — demo scheduled but did not occur
+
+      Leads already converted to an opportunity are excluded.
+      Ordered by composite score descending so highest priority leads surface first.
+    columns:
+      - name: LEAD_ID
+        description: Unique identifier for each lead. Foreign key to stg_leads.
+        tests:
+          - unique
+          - not_null
+
+      - name: INBOUND_OUTBOUND
+        description: >
+          Channel classification of the lead.
+          Inbound — generated via paid ad form submission (Facebook/Google).
+          Outbound — generated via BDR cold outreach.
+
+      - name: STATUS
+        description: >
+          Current lead disposition status. Expected values in this model:
+          'Sales Nurture', 'Marketing Nurture', 'Nurturing'.
+          Three variants exist in source data — all are treated equivalently in this model.
+
+      - name: LAST_SALES_ACTIVITY_DATE
+        description: >
+          Date of most recent sales touch across all channels. Primary signal for identifying
+          stale nurture leads — long gaps may indicate prioritization slippage rather than
+          intentional re-engagement timing. Key field for SLA monitoring on nurture leads.
+
+      - name: TOTAL_SALES_ACTIVITIES
+        description: >
+          Total sales touches to date across calls, texts, and emails. Provides context
+          for how much effort has already been invested in the lead before it entered
+          nurture status. Higher activity counts may indicate a more qualified lead
+          that simply needs more time.
+
+      - name: PREDICTED_SALES
+        description: >
+          Predicted monthly online sales volume through Owner.com. Raw scoring dimension
+          included alongside the normalized percentile for transparency.
+
+      - name: MARKETPLACES_USED_COUNT
+        description: >
+          Count of third-party delivery marketplaces used (e.g. DoorDash, Uber Eats).
+          Raw scoring dimension included alongside the normalized percentile for transparency.
+
+      - name: ONLINE_ORDERING_USED_COUNT
+        description: >
+          Count of direct online ordering platforms used (e.g. ChowNow, Square, Menufy).
+          Raw scoring dimension included alongside the normalized percentile for transparency.
+
+      - name: LOCATION_COUNT
+        description: >
+          Number of physical restaurant locations. Raw scoring dimension included alongside
+          the normalized percentile for transparency.
+
+      - name: PREDICTED_SALES_PERCENTILE
+        description: Percent rank of predicted sales relative to all leads (0-1). Null values ranked lowest.
+
+      - name: MARKETPLACES_PERCENTILE
+        description: Percent rank of marketplace count relative to all leads (0-1). Null values ranked lowest.
+
+      - name: ONLINE_ORDERING_PERCENTILE
+        description: Percent rank of online ordering platform count relative to all leads (0-1). Null values ranked lowest.
+
+      - name: LOCATION_PERCENTILE
+        description: Percent rank of location count relative to all leads (0-1). Null values ranked lowest.
+
+      - name: SCORE
+        description: >
+          Composite lead priority score, calculated as the equal-weighted average of all four
+          percentile dimensions. Range: 0-1, where 1 = highest priority lead for re-engagement.
+          Equal weighting is a baseline assumption — weights should be revisited once regression
+          analysis against closed-won outcomes is available.

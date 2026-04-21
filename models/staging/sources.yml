@@ -1,0 +1,198 @@
+version: 2
+
+sources:
+  - name: gtm_case
+    description: >
+      Raw GTM operational data from CRM and finance systems.
+      Includes leads, opportunities, and GTM-related spend data
+      used to power funnel, CAC, and revenue analytics.
+
+    database: demo_db
+    schema: gtm_case
+
+    tables:
+
+      - name: opportunities
+        description: >
+          Opportunity-level data representing deals in progress or closed after a demo has been booked.
+          Leads transition into opportunities once a demo is scheduled. Date fields are adjusted by 
+          2000 years to correct for a known data issue in the source table.
+          
+        columns:
+          - name: OPPORTUNITY_ID
+            description: Unique identifier for each opportunity.
+            tests:
+              - unique
+              - not_null
+              
+          - name: ACCOUNT_ID
+            description: Foreign key linking opportunity to account.
+            
+          - name: STAGE_NAME
+            description: Current stage of the opportunity (e.g., Closed Won, Closed Lost, In Progress).
+            
+          - name: CLOSED_LOST_REASON
+            description: Categorical reason for opportunity loss. Renamed from LOST_REASON_C in source.
+            
+          - name: CLOSED_LOST_REASON_NOTES
+            description: Free-text notes describing context behind lost deals. Renamed from CLOSED_LOST_REASON_NOTES_C in source.
+            
+          - name: BUSINESS_ISSUE
+            description: Customer business problem or blocker impacting deal progression. Renamed from BUSINESS_ISSUE_C in source.
+            
+          - name: HOW_DID_YOU_HEAR_ABOUT_US
+            description: Attribution field capturing acquisition source. Renamed from HOW_DID_YOU_HEAR_ABOUT_US_C in source.
+            
+          - name: DEMO_HELD
+            description: Boolean flag indicating whether a demo was completed.
+            
+          - name: DEMO_TIME
+            description: Scheduled datetime of the demo.
+            
+          - name: DEMO_SET_DATE
+            description: Date the demo was scheduled, adjusted by 2000 years from source.
+            
+          - name: DEMO_SET_DATE_WEEK
+            description: Derived field. Week-truncated version of DEMO_SET_DATE for weekly aggregation.
+            
+          - name: DEMO_SET_DATE_MONTH
+            description: Derived field. Month-truncated version of DEMO_SET_DATE for monthly aggregation.
+            
+          - name: CREATED_DATE
+            description: Timestamp when the opportunity was created in the CRM.
+            
+          - name: CREATED_DATE_WEEK
+            description: Derived field. Week-truncated version of CREATED_DATE for weekly aggregation.
+            
+          - name: CREATED_DATE_MONTH
+            description: Derived field. Month-truncated version of CREATED_DATE for monthly aggregation.
+            
+          - name: CLOSE_DATE
+            description: Date the opportunity was closed, adjusted by 2000 years from source.
+            
+          - name: CLOSE_DATE_WEEK
+            description: Derived field. Week-truncated version of CLOSE_DATE for weekly aggregation.
+            
+          - name: CLOSE_DATE_MONTH
+            description: Derived field. Month-truncated version of CLOSE_DATE for monthly aggregation.
+
+      - name: leads
+        description: >
+          Lead-level data generated from inbound marketing and outbound SDR/BDR activity.
+          Represents early-stage prospects prior to opportunity creation. Form submission date
+          is adjusted by 2000 years to correct for a known data issue in the source table.
+          
+        columns:
+          - name: LEAD_ID
+            description: Unique identifier for each lead.
+            tests:
+              - unique
+              - not_null
+              
+          - name: FORM_SUBMISSION_DATE
+            description: Date the lead was created via inbound form submission, adjusted by 2000 years from source.
+            
+          - name: INBOUND_OUTBOUND
+            description: >
+              Derived field classifying the lead as 'Inbound Lead' if a form submission date exists, 
+              otherwise 'Outbound Lead'. Inbound leads are generated through paid ads (Facebook/Google);
+              outbound leads are generated through BDR cold outreach.
+              
+          - name: SALES_CALL_COUNT
+            description: Total number of sales calls made to the lead.
+            
+          - name: SALES_TEXT_COUNT
+            description: Total number of SMS/text interactions with the lead.
+            
+          - name: SALES_EMAIL_COUNT
+            description: Total number of email interactions with the lead.
+            
+          - name: TOTAL_SALES_ACTIVITIES
+            description: >
+              Derived field. Sum of sales_call_count, sales_text_count, and sales_email_count. 
+              Null values are coalesced to 0 prior to summing.
+              
+          - name: FIRST_SALES_CALL_DATE
+            description: Timestamp of first sales call.
+            
+          - name: FIRST_TEXT_SENT_DATE
+            description: Timestamp of first text message sent.
+            
+          - name: FIRST_MEETING_BOOKED_DATE
+            description: Timestamp when the first meeting/demo was booked.
+            
+          - name: LAST_SALES_CALL_DATE
+            description: Most recent sales call timestamp.
+            
+          - name: LAST_SALES_ACTIVITY_DATE
+            description: Most recent engagement activity across all sales channels.
+            
+          - name: LAST_SALES_EMAIL_DATE
+            description: Most recent email interaction timestamp.
+            
+          - name: PREDICTED_SALES
+            description: >
+              Derived field. Predicted monthly sales volume through Owner.com, parsed from the raw 
+              PREDICTED_SALES_WITH_OWNER string field. Non-numeric characters are stripped and 
+              commas converted to decimals before casting to a numeric value.
+              
+          - name: MARKETPLACES_USED
+            description: Raw array of third-party delivery marketplaces used by the prospect (e.g., Uber Eats, DoorDash, Grubhub).
+            
+          - name: MARKETPLACES_USED_COUNT
+            description: Derived field. Count of third-party delivery marketplaces used. Higher values indicate greater third-party dependency and stronger motivation to migrate to direct ordering.
+            
+          - name: ONLINE_ORDERING_USED
+            description: Raw array of direct online ordering platforms currently used by the business (e.g., ChowNow, Square, Menufy, Shopify).
+            
+          - name: ONLINE_ORDERING_USED_COUNT
+            description: Derived field. Count of direct online ordering platforms used. Indicates familiarity with direct ordering and potential displacement opportunity for Owner.com.
+            
+          - name: LOCATION_COUNT
+            description: Number of physical locations associated with the business. Contains known data quality issues in source — outlier values should be treated with caution.
+            
+          - name: CUISINE_TYPES
+            description: Raw array of cuisine type(s) associated with the business. Stored as a Python-style list string in source.
+            
+          - name: CONNECTED_WITH_DECISION_MAKER
+            description: Boolean indicating whether sales connected with a decision maker.
+            
+          - name: STATUS
+            description: Current qualification status of the lead (e.g., New, Working, Sales Nurture, Disqualified).
+            
+          - name: CONVERTED_OPPORTUNITY_ID
+            description: Foreign key to the opportunity table if the lead converted. Null indicates the lead has not yet converted.
+
+      - name: expenses_advertising
+        description: >
+          Paid marketing spend across digital acquisition channels such as Google and Facebook.
+          Used for CAC, channel efficiency, and ROI modeling.
+
+        columns:
+          - name: MONTH
+            description: Month of advertising spend.
+
+          - name: ADVERTISING
+            description: >
+              Total advertising spend for the given month.
+              Includes paid acquisition costs from channels such as Google Ads and Facebook Ads.
+
+      - name: expenses_salary_and_commissions
+        description: >
+          Sales and marketing compensation costs including salaries and commissions
+          for inbound and outbound sales teams (SDRs, BDRs, AEs).
+          Used for fully-loaded CAC, sales efficiency, and GTM profitability analysis.
+
+        columns:
+          - name: MONTH
+            description: Month of recorded compensation expenses
+
+          - name: OUTBOUND_SALES_TEAM
+            description: >
+              Total compensation (salary + commissions) for outbound sales team
+              including SDRs and BDRs responsible for prospecting and cold outreach.
+
+          - name: INBOUND_SALES_TEAM
+            description: >
+              Total compensation (salary + commissions) for inbound sales team
+              including SDRs handling marketing-generated leads and demo scheduling.

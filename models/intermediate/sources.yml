@@ -1,0 +1,107 @@
+version: 2
+
+models:
+  - name: int_lead_scoring_model
+    description: >
+      Intermediate model that generates a composite lead priority score for each lead.
+      Each of the four scoring dimensions is normalized using percent rank (0-1) relative
+      to all leads in the dataset, where 1 = highest percentile. The composite score is
+      an equal-weighted average across all four dimensions. Depends on stg_leads.
+    columns:
+      - name: LEAD_ID
+        description: Unique identifier for each lead. Foreign key to stg_leads.
+        tests:
+          - unique
+          - not_null
+
+      - name: PREDICTED_SALES_PERCENTILE
+        description: >
+          Percent rank of the lead's predicted sales volume relative to all leads (0-1).
+          Null predicted sales values are ranked lowest (nulls first).
+
+      - name: MARKETPLACES_PERCENTILE
+        description: >
+          Percent rank of the lead's third-party marketplace count relative to all leads (0-1).
+          Higher values indicate greater third-party dependency and stronger motivation to migrate
+          to direct ordering. Null values are ranked lowest (nulls first).
+
+      - name: ONLINE_ORDERING_PERCENTILE
+        description: >
+          Percent rank of the lead's direct online ordering platform count relative to all leads (0-1).
+          Higher values indicate existing familiarity with direct ordering and a stronger
+          displacement opportunity for Owner.com. Null values are ranked lowest (nulls first).
+
+      - name: LOCATION_PERCENTILE
+        description: >
+          Percent rank of the lead's location count relative to all leads (0-1).
+          Multi-location operators have higher revenue potential and compounded LTV.
+          Null values are ranked lowest (nulls first). Note: location_count contains known
+          data quality issues in source — outlier values are filtered upstream in stg_leads.
+
+      - name: SCORE
+        description: >
+          Composite lead priority score, calculated as the equal-weighted average of 
+          predicted_sales_percentile, marketplaces_percentile, online_ordering_percentile, 
+          and location_percentile. Ranges from 0-1 where 1 = highest priority lead.
+          Equal weighting is a baseline assumption — weights should be revisited once 
+          regression analysis against closed-won outcomes is available.
+  
+  - name: int_inbound_outbound_opportunities
+    description: >
+      Intermediate model that classifies each opportunity as Inbound or Outbound based on 
+      the lead that generated it. Opportunities do not natively carry channel attribution 
+      in the source CRM — this model bridges stg_leads and stg_opportunities to tag each 
+      opportunity with its originating channel.
+      Channel classification:
+        Inbound  — lead had a form_submission_date (prospect submitted form via paid ad)
+        Outbound — lead had no form_submission_date (prospect sourced via BDR cold outreach)
+        Unclassified — opportunity exists in CRM but has no matching lead record
+      Used downstream for channel-level funnel analysis, win rates, and CAC:LTV by channel.
+    columns:
+      - name: OPPORTUNITY_ID
+        description: Unique identifier for each opportunity. Foreign key to stg_opportunities.
+        tests:
+          - unique
+          - not_null
+
+      - name: INBOUND_OUTBOUND_CHANNEL
+        description: >
+          Derived channel classification for the opportunity based on its originating lead.
+          Possible values:
+            'Inbound'      — opportunity originated from a lead with a form_submission_date (paid ad)
+            'Outbound'     — opportunity originated from a lead without a form_submission_date (BDR outreach)
+            'Unclassified' — opportunity has no matching lead record in stg_leads
+            
+  - name: int_predicted_sales
+    description: >
+      Intermediate model that calculates expected monthly revenue for each converted opportunity
+      based on predicted sales volume captured at the lead stage.
+      Owner.com generates revenue through two mechanisms:
+        1. Monthly subscription fee ($500/month) — not modeled here
+        2. 5% take rate on online sales processed through the platform — modeled here
+      This model isolates the take rate component, which is the scalable revenue lever and
+      grows directly with restaurant online order volume. Only leads that have converted to
+      an opportunity are included.
+      Used downstream for LTV modeling, CAC:LTV analysis, and cohort revenue calculations.
+    columns:
+      - name: CONVERTED_OPPORTUNITY_ID
+        description: >
+          Foreign key to the opportunity table. Represents the opportunity that was generated
+          from this lead. Only non-null values are included — null indicates the lead has
+          not yet converted to an opportunity.
+        tests:
+          - unique
+          - not_null
+
+      - name: PREDICTED_SALES
+        description: >
+          Predicted monthly online sales volume processed through Owner.com, sourced from
+          lead enrichment data captured during the sales process. Denominated in dollars.
+          This is the gross sales figure before Owner.com's take rate is applied.
+
+      - name: PREDICTED_OWNER_SALES_REVENUE
+        description: >
+          Expected monthly take rate revenue for Owner.com, calculated as predicted_sales * 5%.
+          This is Owner.com's variable revenue component and the primary LTV driver —
+          higher restaurant online order volume directly increases revenue per customer per month.
+          Does not include the $500 monthly subscription fee.
